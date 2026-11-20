@@ -215,7 +215,6 @@ class KubernetesJobScheduler(JobScheduler):
             self.cancel(job)
             job._exception = JobError('Maximum pending time exceeded', job.jobid)
 
-
     def _job_status(self, name, namespace):
         '''Return the current status of a k8s job by name.
 
@@ -240,7 +239,6 @@ class KubernetesJobScheduler(JobScheduler):
                 return 'failed'
             
         return 'active'
-
 
     def _unique_job_name(self, base_name, namespace):
         '''Resolve a usable, collision-free job name for a new job.
@@ -268,7 +266,6 @@ class KubernetesJobScheduler(JobScheduler):
             # status == 'active': name is taken by a running/pending job
             suffix = secrets.token_hex(self._SUFFIX_LEN // 2)
             candidate = f'{base_name[:self._BASE_NAME_LEN]}-{suffix}'
-
 
     def _retrieve_logs(self, job):
         pod_list = self.core_api.list_namespaced_pod(job._namespace, label_selector=f"job-name={job._job_name}").items
