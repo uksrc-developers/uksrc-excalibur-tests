@@ -12,7 +12,6 @@ class _KubernetesJob(Job):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._job_name = None
-        self._pod_name = None
         self._namespace = None
         self._manifest_path = None
         self._cancelled = False
@@ -20,10 +19,6 @@ class _KubernetesJob(Job):
     @property
     def job_name(self):
         return self._job_name
-
-    @property
-    def pod_name(self):
-        return self._pod_name
 
     @property
     def namespace(self):
@@ -155,9 +150,6 @@ class KubernetesJobScheduler(JobScheduler):
 
         self.batch_api.create_namespaced_job(namespace=job._namespace, body=manifest)
 
-        pod_list = self.core_api.list_namespaced_pod(job._namespace, label_selector=f"job-name={job._job_name}").items
-        pod_names = [p.metadata.name for p in pod_list]
-        job._pod_name = pod_names[0] if len(pod_names > 0) else ""
         job._jobid = job._job_name
         job._submit_time = time.time()
         job._state = 'QUEUED'
@@ -279,16 +271,20 @@ class KubernetesJobScheduler(JobScheduler):
 
 
     def _retrieve_logs(self, job):
-        try:
-            log = self.core_api.read_namespaced_pod_log(job._pod_name, namespace=job._namespace)
-        except k8s.client.ApiException as e:
-            if e.status == 404:
-                ## Should these be workdir or outputdir?
-                open(os.path.join(job.workdir, job.stdout), 'a').close()
-                open(os.path.join(job.workdir, job.stderr), 'a').close()
-                return
-            else:
-                raise
+        pod_list = self.core_api.list_namespaced_pod(job._namespace, label_selector=f"job-name={job._job_name}").items
+        if not pod_list:
+            ## Shoud this be workdir or outputdir?
+            open(os.path.join(job.workdir, job.stdout), 'a').close()
+            open(os.path.join(job.workdir, job.stderr), 'a').close()
+            return
+        log = ""
+        for pod_name in [p.metadata.name for p in pod_list]:
+            log += f"=== {pod_name} ==============\n"
+            try:
+                pod_log = self.core_api.read_namespaced_pod_log(pod_name, namespace=job._namespace)
+            except k8s.client.ApiException as e:
+                pod_log = f"Error retrieving log for pod {pod_name}: {e.status}; {e.reason}"
+            log += pod_log + "\n\n"
 
         with open(os.path.join(job.outputdir, "container_job.out"), 'w') as f:
             f.write(log)
