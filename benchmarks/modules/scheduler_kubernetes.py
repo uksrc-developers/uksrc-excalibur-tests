@@ -1,14 +1,12 @@
 import itertools
-import json
 import kubernetes as k8s
 import os
 import time
 import secrets
 
 from reframe.core.backends import register_scheduler
-from reframe.core.exceptions import JobError, JobSchedulerError
+from reframe.core.exceptions import JobError
 from reframe.core.schedulers import JobScheduler, Job
-from reframe.utility import osext
 
 class _KubernetesJob(Job):
     def __init__(self, *args, **kwargs):
