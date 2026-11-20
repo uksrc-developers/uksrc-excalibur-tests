@@ -149,12 +149,11 @@ class KubernetesJobScheduler(JobScheduler):
         
         job._namespace = self._namespace_from_options(job)
         base_name = job.name.lower()[:self._BASE_NAME_LEN].replace("_", "-")
-        job._job_name = self._unique_pod_name(base_name, job._namespace)
+        job._job_name = self._unique_job_name(base_name, job._namespace)
 
         manifest = self._build_manifest(job)
 
         self.batch_api.create_namespaced_job(namespace=job._namespace, body=manifest)
-
 
         pod_list = self.core_api.list_namespaced_pod(job._namespace, label_selector=f"job-name={job._job_name}").items
         pod_names = [p.metadata.name for p in pod_list]
@@ -251,8 +250,8 @@ class KubernetesJobScheduler(JobScheduler):
         return 'active'
 
 
-    def _unique_pod_name(self, base_name, namespace):
-        '''Resolve a usable, collision-free pod name for a new job.
+    def _unique_job_name(self, base_name, namespace):
+        '''Resolve a usable, collision-free job name for a new job.
 
         If a job with the candidate name exists but is in a terminal
         state (Complete/Failed), it is deleted and the name is reused.
