@@ -158,10 +158,6 @@ class KubernetesJobScheduler(JobScheduler):
 
         pod_list = self.core_api.list_namespaced_pod(job._namespace, label_selector=f"job-name={job._job_name}").items
         pod_names = [p.metadata.name for p in pod_list]
-        # if(len(pod_names) > 0):
-        #     job._pod_name = pod_names[0]
-        # else:
-        #     raise JobSchedulerError(f"No pod has been successfully launched by job {job._job_name}")
         job._pod_name = pod_names[0] if len(pod_names > 0) else ""
         job._jobid = job._job_name
         job._submit_time = time.time()
