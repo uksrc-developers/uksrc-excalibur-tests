@@ -287,16 +287,16 @@ class ContainerAwareTest(rfm.RegressionTest, special=True):
     in_container_outputfile = variable(str, value="", loggable=True)
 
     def __init__(self):
-        self._is_container_job = False
+        self._using_container_scheduler = False
 
     @run_after('setup')
     def check_container_scheduler(self):
-        self._is_container_job = getattr(self.current_partition.scheduler, 'container_scheduler', False)
+        self._using_container_scheduler = getattr(self.current_partition.scheduler, 'container_scheduler', False)
 
 
     @run_before('run')
     def _intercept_for_container_scheduler(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             if self.container_cmd == "":
                 import inspect
                 path = inspect.getfile(type(self))
@@ -413,22 +413,22 @@ class ContainerAwareTest(rfm.RegressionTest, special=True):
 
     @run_before('run')
     def _create_output_file(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             open(os.path.join(self.stagedir, "rfm_job.out"), 'w').close()
             open(os.path.join(self.stagedir, "rfm_job.err"), 'w').close()
 
     def compile(self):
-        if self._is_container_job or self.run_only_test:
+        if self._using_container_scheduler or self.run_only_test:
             return
         super().compile()
 
     def compile_wait(self):
-        if self._is_container_job or self.run_only_test:
+        if self._using_container_scheduler or self.run_only_test:
             return
         super().compile_wait()
 
     def compile_complete(self):
-        if self._is_container_job or self.run_only_test:
+        if self._using_container_scheduler or self.run_only_test:
             return True
         return super().compile_complete()
 
@@ -441,28 +441,19 @@ class ContainerAwareTest(rfm.RegressionTest, special=True):
         - SystemPartition [str]
         - <Desired Output variables> [Format Determined by entry]
         """
-        if self._is_container_job:
-            start_str = sn.evaluate(sn.extractsingle(
-                r'Workflow start: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
-                pathlib.Path(self.outputdir) / pathlib.Path("container_job.out"),
-                tag=1
-            ))
-            finish_str = sn.evaluate(sn.extractsingle(
-                r'Workflow end: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
-                pathlib.Path(self.outputdir) / pathlib.Path("container_job.out"),
-                tag=1
-            ))
-        else:
-            start_str = sn.evaluate(sn.extractsingle(
-                r'Workflow start: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
-                pathlib.Path(self.outputdir) / pathlib.Path("output.log"),
-                tag=1
-            ))
-            finish_str = sn.evaluate(sn.extractsingle(
-                r'Workflow end: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
-                pathlib.Path(self.outputdir) / pathlib.Path("output.log"),
-                tag=1
-            ))
+        outpath = "container_job.out" if self._using_container_scheduler else "output.log"
+
+        start_str = sn.evaluate(sn.extractsingle(
+            r'Workflow start: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
+            pathlib.Path(self.outputdir) / pathlib.Path(outpath),
+            tag=1
+        ))
+        finish_str = sn.evaluate(sn.extractsingle(
+            r'Workflow end: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
+            pathlib.Path(self.outputdir) / pathlib.Path(outpath),
+            tag=1
+        ))
+
         start = dt.strptime(start_str, "%Y-%m-%d %H:%M:%S")
         finish = dt.strptime(finish_str, "%Y-%m-%d %H:%M:%S")
 
@@ -481,7 +472,7 @@ class ContainerAwareTest(rfm.RegressionTest, special=True):
 
     @sanity_function
     def validate(self):
-        if self._is_container_job and "reframe" in self.container_cmd:
+        if self._using_container_scheduler and "reframe" in self.container_cmd:
             return sn.assert_found(r'\x1b\[32m PASSED \x1b\[0m', os.path.join(self.outputdir, "container_job.out"))
         else:
             return True
@@ -557,7 +548,7 @@ class ContainerTest(ContainerAwareTest):
 
     @run_after('setup')
     def download_code(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             if not os.path.isfile(self.container_path):
                 subprocess.run(
                     f"mkdir {os.path.join(self.code_dir, 'singularity_images')}",
@@ -598,7 +589,7 @@ class ContainerTest(ContainerAwareTest):
 
     @run_before('run')
     def add_utils_prerun_cmds(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             return
 
         self.prerun_cmds += [
@@ -617,7 +608,7 @@ class ContainerTest(ContainerAwareTest):
 
     @run_before('run')
     def set_executable_opts(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             return
         os.mkdir(os.path.join(self.outputdir, "logs"))
         self.executable_opts = [
@@ -638,7 +629,7 @@ class ContainerTest(ContainerAwareTest):
     @performance_function('STARSscore')
     def STARSscore(self):
         score = round(self.run_time/self.reference_time, 2)
-        if self._is_container_job:
+        if self._using_container_scheduler:
             output = open(os.path.join(self.outputdir, "container_job.out"), 'a')
         else:
             output = open(os.path.join(self.stagedir, "rfm_job.out"), 'a')
@@ -664,7 +655,7 @@ class SpackTest(ContainerAwareTest): #(rfm.RegressionTest):
             key_list_for_each = [spec.variants.dict.keys() for spec in spec_list];\
             result_dict = {spec.name: {"compiler": {"name": spec.compilers.name, "version": str(spec.compilers.versions).lstrip("=")}, "variants": {key: str(spec.variants.dict[key].value) if isinstance(spec.variants.dict[key].value, bool) else "" if spec.variants.dict[key].value is None else list(spec.variants.dict[key].value) if isinstance(spec.variants.dict[key].value, tuple) else spec.variants.dict[key].value for key in key_list_for_each[i]},"mpi":str(spec["mpi"]) if "mpi" in spec else ""  } for i, spec in enumerate(spec_list)};\
             print(result_dict)'
-        if self._is_container_job:
+        if self._using_container_scheduler:
             self.pre_container_stage = f'{self.stagedir}/rfm_job.out'
             return
         self.build_system.environment = os.path.join(dest, subdir)
@@ -694,7 +685,7 @@ class SpackTest(ContainerAwareTest): #(rfm.RegressionTest):
 
     @run_after('run')
     def get_full_variants(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             self.spack_spec_dict = "spack_spec_dict: "
             return
         with osext.change_dir(self.stagedir):
@@ -705,7 +696,7 @@ class SpackTest(ContainerAwareTest): #(rfm.RegressionTest):
 
     @run_before('compile')
     def setup_build_system(self):
-        if self._is_container_job:
+        if self._using_container_scheduler:
             return
         # The `self.spack_spec` attribute is the user-facing and loggable
         # variable we use for setting the Spack spec, but then we need to
