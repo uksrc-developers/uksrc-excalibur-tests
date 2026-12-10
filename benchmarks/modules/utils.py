@@ -1,6 +1,7 @@
 import os
 import datetime
 import fnmatch
+import shutil
 import subprocess
 import json
 import sys
@@ -548,28 +549,24 @@ class ContainerTest(ContainerAwareTest):
 
     @run_after('setup')
     def download_code(self):
-        if self._using_container_scheduler:
+        if not self._using_container_scheduler:
             if not os.path.isfile(self.container_path):
-                subprocess.run(
-                    f"mkdir {os.path.join(self.code_dir, 'singularity_images')}",
-                    shell=True
-                )
-                subprocess.run(
-                    f"singularity pull {self.container_image}",
-                    shell=True)
-                subprocess.run(f"mv {self.container_name}_latest.sif {self.container_path}", shell=True)
+                os.makedirs(os.path.join(self.code_dir, 'singularity_images'), exist_ok=True)
+                subprocess.run(["singularity", "pull", self.container_image], check=True)
+                shutil.move(f"{self.container_name}_latest.sif", self.container_path)
             for a in self.data_directories:
-                subprocess.run(f"mkdir -p {(os.path.join(self.data_dir, a))}", shell=True)
+                os.makedirs(os.path.join(self.data_dir, a), exist_ok=True)
             for a in self.dataset:
-                if not os.path.isfile(os.path.join(self.data_dir, a['filename'])):
-                    subprocess.run(f"wget -nc {a['url']} -O {os.path.join(self.data_dir, a['filename'])}", shell=True)
+                filepath = os.path.join(self.data_dir, a['filename'])
+                if not os.path.isfile(filepath):
+                    subprocess.run(["wget", "-nc", a['url'], "-O", filepath], check=True)
                 if "decompress" in a.keys():
                     if a["decompress"] == "bzip2":
-                        subprocess.run(f"bzip2 -dfk {os.path.join(self.data_dir, a['filename'])} ", shell=True)
+                        subprocess.run(["bzip2", "-dfk", filepath], check=True)
                     elif a["decompress"] == "gzip":
-                        subprocess.run(f"gzip -dfk {os.path.join(self.data_dir, a['filename'])}", shell=True)
+                        subprocess.run(["gzip", "-dfk", filepath], check=True)
                     elif a["decompress"] == "unzip":
-                        subprocess.run(f"unzip {os.path.join(self.data_dir, a['filename'])} -d {self.data_dir}", shell=True)
+                        subprocess.run(["unzip", filepath, "-d", self.data_dir], check=True)
         else:
             if self.data_mode is None:
                 for a in self.data_directories:
