@@ -10,7 +10,7 @@ from warnings import warn
 
 import reframe as rfm
 from numpy.f2py.auxfuncs import throw_error
-from reframe.core.builtins import run_before, variable, run_after, sanity_function, performance_function
+from reframe.core.builtins import run_before, variable, run_after, sanity_function, performance_function, parameter
 from reframe.core.exceptions import BuildSystemError, CommandLineError
 from reframe.core.logging import getlogger
 from reframe.utility.osext import run_command
@@ -246,7 +246,7 @@ def identify_build_environment(current_partition):
     return env_dir, cp_dir, subdir
 
 
-class TestInContainer(rfm.RegressionTest, special=True):
+class ContainerAwareTest(rfm.RegressionTest, special=True):
     '''Base class for tests that can be submitted to run within a generic container.
 
     When running on a partition whose scheduler has `container_scheduler = True`,
@@ -260,7 +260,7 @@ class TestInContainer(rfm.RegressionTest, special=True):
     the container.
 
     Example usage in a test:
-        class MyTest(TestInContainer):
+        class MyTest(ContainerAwareTest):
             container_image = 'registry.example.com/my-image:latest'
             container_cmd = 'bash /opt/run.sh'
     '''
@@ -289,14 +289,18 @@ class TestInContainer(rfm.RegressionTest, special=True):
     def __init__(self):
         self._is_container_job = False
 
+    @run_after('setup')
+    def check_container_scheduler(self):
+        self._is_container_job = getattr(self.current_partition.scheduler, 'container_scheduler', False)
+
+
     @run_before('run')
     def _intercept_for_container_scheduler(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             if self.container_cmd == "":
                 import inspect
                 path = inspect.getfile(type(self))
                 self.container_cmd = f'reframe --system=default -S in_container=True -c /opt/uksrc-excalibur-tests/{path[path.find("benchmarks/apps"):]} -n {type(self).__name__} -r'
-            self._is_container_job = True
             self.job.container_image = self.container_image
             self.job.container_cmd = self.container_cmd
             self.job.container_precmd = self.container_precmd
@@ -409,22 +413,22 @@ class TestInContainer(rfm.RegressionTest, special=True):
 
     @run_before('run')
     def _create_output_file(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             open(os.path.join(self.stagedir, "rfm_job.out"), 'w').close()
             open(os.path.join(self.stagedir, "rfm_job.err"), 'w').close()
 
     def compile(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False) or self.run_only_test:
+        if self._is_container_job or self.run_only_test:
             return
         super().compile()
 
     def compile_wait(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False) or self.run_only_test:
+        if self._is_container_job or self.run_only_test:
             return
         super().compile_wait()
 
     def compile_complete(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False) or self.run_only_test:
+        if self._is_container_job or self.run_only_test:
             return True
         return super().compile_complete()
 
@@ -437,7 +441,7 @@ class TestInContainer(rfm.RegressionTest, special=True):
         - SystemPartition [str]
         - <Desired Output variables> [Format Determined by entry]
         """
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             start_str = sn.evaluate(sn.extractsingle(
                 r'Workflow start: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})',
                 pathlib.Path(self.outputdir) / pathlib.Path("container_job.out"),
@@ -477,7 +481,7 @@ class TestInContainer(rfm.RegressionTest, special=True):
 
     @sanity_function
     def validate(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False) and "reframe" in self.container_cmd:
+        if self._is_container_job and "reframe" in self.container_cmd:
             return sn.assert_found(r'\x1b\[32m PASSED \x1b\[0m', os.path.join(self.outputdir, "container_job.out"))
         else:
             return True
@@ -504,9 +508,9 @@ class TestInContainer(rfm.RegressionTest, special=True):
                 subprocess.run(f"echo ===EXTRA OUTPUT END===", shell=True)
 
 
-class ContainerTest(TestInContainer):
+class ContainerTest(ContainerAwareTest):
     """
-    Subclass of TestInContainer for tests that themselves require a specific container to run instead of running in a
+    Subclass of ContainerAwareTest for tests that themselves require a specific container to run instead of running in a
     generic container. This was originally created to accomadate the STARS workloads from
     https://gitlab.com/ska-telescope/src/src-workloads
     """
@@ -553,7 +557,7 @@ class ContainerTest(TestInContainer):
 
     @run_after('setup')
     def download_code(self):
-        if not getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             if not os.path.isfile(self.container_path):
                 subprocess.run(
                     f"mkdir {os.path.join(self.code_dir, 'singularity_images')}",
@@ -594,7 +598,7 @@ class ContainerTest(TestInContainer):
 
     @run_before('run')
     def add_utils_prerun_cmds(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             return
 
         self.prerun_cmds += [
@@ -613,7 +617,7 @@ class ContainerTest(TestInContainer):
 
     @run_before('run')
     def set_executable_opts(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             return
         os.mkdir(os.path.join(self.outputdir, "logs"))
         self.executable_opts = [
@@ -634,7 +638,7 @@ class ContainerTest(TestInContainer):
     @performance_function('STARSscore')
     def STARSscore(self):
         score = round(self.run_time/self.reference_time, 2)
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             output = open(os.path.join(self.outputdir, "container_job.out"), 'a')
         else:
             output = open(os.path.join(self.stagedir, "rfm_job.out"), 'a')
@@ -643,7 +647,7 @@ class ContainerTest(TestInContainer):
         return score
 
 
-class SpackTest(TestInContainer): #(rfm.RegressionTest):
+class SpackTest(ContainerAwareTest): #(rfm.RegressionTest):
     build_system = 'Spack'
     pre_container_stage = None
     spack_spec = variable(str, value='', loggable=True)
@@ -660,7 +664,7 @@ class SpackTest(TestInContainer): #(rfm.RegressionTest):
             key_list_for_each = [spec.variants.dict.keys() for spec in spec_list];\
             result_dict = {spec.name: {"compiler": {"name": spec.compilers.name, "version": str(spec.compilers.versions).lstrip("=")}, "variants": {key: str(spec.variants.dict[key].value) if isinstance(spec.variants.dict[key].value, bool) else "" if spec.variants.dict[key].value is None else list(spec.variants.dict[key].value) if isinstance(spec.variants.dict[key].value, tuple) else spec.variants.dict[key].value for key in key_list_for_each[i]},"mpi":str(spec["mpi"]) if "mpi" in spec else ""  } for i, spec in enumerate(spec_list)};\
             print(result_dict)'
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             self.pre_container_stage = f'{self.stagedir}/rfm_job.out'
             return
         self.build_system.environment = os.path.join(dest, subdir)
@@ -690,7 +694,7 @@ class SpackTest(TestInContainer): #(rfm.RegressionTest):
 
     @run_after('run')
     def get_full_variants(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             self.spack_spec_dict = "spack_spec_dict: "
             return
         with osext.change_dir(self.stagedir):
@@ -701,7 +705,7 @@ class SpackTest(TestInContainer): #(rfm.RegressionTest):
 
     @run_before('compile')
     def setup_build_system(self):
-        if getattr(self.current_partition.scheduler, 'container_scheduler', False):
+        if self._is_container_job:
             return
         # The `self.spack_spec` attribute is the user-facing and loggable
         # variable we use for setting the Spack spec, but then we need to
