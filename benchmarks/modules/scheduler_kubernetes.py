@@ -108,6 +108,7 @@ class KubernetesJobScheduler(JobScheduler):
 
         job_spec = {
             'backoffLimit': 0,
+            'ttlSecondsAfterFinished': 60,
             'template': {
                 'spec': {
                     'restartPolicy': 'Never',
