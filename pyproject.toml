@@ -38,6 +38,7 @@ dependencies = [
 test = [
   "pytest >= 6.0",
   "excalibur-tests[post-processing]",
+  "kubernetes"
 ]
 post-processing = [
     "bokeh >= 3.7.0",
